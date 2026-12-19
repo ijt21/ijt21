@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 
 void main() => runApp(const LocalMusicApp());
 
@@ -29,8 +30,8 @@ class LocalMusicApp extends StatelessWidget {
 }
 
 class Track {
-  const Track({required this.path, required this.name});
-  final String path;
+  const Track({required this.uri, required this.name});
+  final String uri;
   final String name;
 }
 
@@ -43,6 +44,8 @@ class MusicHomePage extends StatefulWidget {
 
 class _MusicHomePageState extends State<MusicHomePage> {
   final AudioPlayer _player = AudioPlayer();
+  final OnAudioQuery _audioQuery = OnAudioQuery();
+  bool _permissionGranted = false;
   final List<Track> _tracks = [];
   int _currentIndex = 0;
   bool _shuffle = false;
@@ -51,6 +54,39 @@ class _MusicHomePageState extends State<MusicHomePage> {
   bool _busy = false;
 
   Track? get _current => _tracks.isEmpty ? null : _tracks[_currentIndex];
+
+  @override
+  void initState() {
+    super.initState();
+    _requestPermissionAndLoad();
+  }
+
+  Future<void> _requestPermissionAndLoad() async {
+    try {
+      var granted = await _audioQuery.permissionsStatus();
+      if (!granted) granted = await _audioQuery.permissionsRequest();
+      if (!mounted) return;
+      setState(() => _permissionGranted = granted);
+      if (!granted) {
+        _message('Izin akses musik belum diberikan. Tekan tombol Izinkan akses musik.');
+        return;
+      }
+      final songs = await _audioQuery.querySongs();
+      final loaded = songs
+          .where((song) => song.uri != null && song.uri!.isNotEmpty)
+          .map((song) => Track(uri: song.uri!, name: song.title))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _tracks
+          ..clear()
+          ..addAll(loaded);
+      });
+      if (loaded.isNotEmpty) _message('${loaded.length} lagu ditemukan.');
+    } catch (e) {
+      _message('Tidak dapat memuat perpustakaan musik: $e');
+    }
+  }
 
   List<int> get _visibleIndices => List.generate(_tracks.length, (i) => i)
       .where((i) => _tracks[i].name.toLowerCase().contains(_query.toLowerCase()))
@@ -66,11 +102,11 @@ class _MusicHomePageState extends State<MusicHomePage> {
       if (result == null) return;
       final added = result.files
           .where((f) => f.path != null)
-          .map((f) => Track(path: f.path!, name: f.name))
+          .map((f) => Track(uri: Uri.file(f.path!).toString(), name: f.name))
           .toList();
       if (added.isEmpty) return;
-      final existing = _tracks.map((t) => t.path).toSet();
-      final unique = added.where((t) => !existing.contains(t.path)).toList();
+      final existing = _tracks.map((t) => t.uri).toSet();
+      final unique = added.where((t) => !existing.contains(t.uri)).toList();
       setState(() => _tracks.addAll(unique));
       if (_tracks.length == unique.length) {
         await _playAt(0);
@@ -87,7 +123,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
       _busy = true;
     });
     try {
-      await _player.setAudioSource(AudioSource.uri(Uri.file(_tracks[index].path)));
+      await _player.setAudioSource(AudioSource.uri(Uri.parse(_tracks[index].uri)));
       await _player.play();
     } catch (e) {
       _message('File tidak dapat diputar. Coba format audio lain.');
@@ -174,8 +210,8 @@ class _MusicHomePageState extends State<MusicHomePage> {
         ]),
         actions: [
           IconButton(
-              onPressed: _pickMusic,
-              tooltip: 'Tambah musik',
+              onPressed: _requestPermissionAndLoad,
+              tooltip: 'Muat ulang perpustakaan musik',
               icon: const Icon(Icons.add_rounded)),
         ],
       ),
@@ -266,7 +302,7 @@ class _MusicHomePageState extends State<MusicHomePage> {
                 style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             const Text(
-                'Pilih file audio dari penyimpanan perangkat untuk mulai mendengarkan.',
+                'Izinkan NADA mengakses musik di perangkat agar semua lagu lokal dapat dimuat otomatis.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white60, height: 1.5)),
             const SizedBox(height: 22),
