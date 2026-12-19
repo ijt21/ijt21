@@ -43,7 +43,8 @@ jobs:
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
           marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
-          permissions = """\n    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+          permissions = """
+              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />"""
           if "android.permission.READ_MEDIA_AUDIO" not in content:
               content = content.replace(marker, marker + permissions, 1)
@@ -68,27 +69,30 @@ jobs:
           source = gradle.read_text()
           manifest = gradle.parent / "src/main/AndroidManifest.xml"
           xml = manifest.read_text()
-          package = re.search(r'<manifest[^>]*package="([^"]+)"', xml)
-          namespace = package.group(1) if package else "com.lucasjosino.on_audio_query"
+          package_match = re.search(r'<manifest[^>]*package="([^"]+)"', xml)
+          namespace = package_match.group(1) if package_match else "com.lucasjosino.on_audio_query"
 
-          if not re.search(r"namespace\\s", source):
-              source = re.sub(
-                  r"android\\s*\\{",
-                  lambda m: m.group(0) + f"\\n    namespace '{namespace}'",
-                  source,
-                  count=1,
+          android_open = "android {"
+          if "namespace " not in source:
+              if android_open not in source:
+                  raise SystemExit("Could not find android { block in plugin Gradle file")
+              source = source.replace(
+                  android_open,
+                  android_open + f"\n    namespace '{namespace}'",
+                  1,
               )
 
           if "VERSION_17" not in source:
-              source = re.sub(
-                  r"android\\s*\\{",
-                  lambda m: m.group(0) + "\\n    compileOptions {\\n        sourceCompatibility JavaVersion.VERSION_17\\n        targetCompatibility JavaVersion.VERSION_17\\n    }",
-                  source,
-                  count=1,
+              if android_open not in source:
+                  raise SystemExit("Could not find android { block for Java compatibility")
+              source = source.replace(
+                  android_open,
+                  android_open + "\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }",
+                  1,
               )
 
           gradle.write_text(source)
-          print(f"Patched {gradle}: namespace and Java 17")
+          print(f"Patched {gradle}: namespace={namespace}, Java target=17")
           PY
 
       - name: Analyze Dart source
